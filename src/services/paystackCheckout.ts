@@ -55,10 +55,11 @@ export const openPaystackCheckout = async (options: {
   currency?: string
 }) => {
   await loadPaystackScript()
-  if (!window.PaystackPop) throw new Error('Paystack failed to initialize')
+  const PaystackPop = window.PaystackPop
+  if (!PaystackPop) throw new Error('Paystack failed to initialize')
 
   return new Promise<{ reference: string }>((resolve, reject) => {
-    const handler = new window.PaystackPop()
+    const handler = new PaystackPop()
     handler.newTransaction({
       key: options.publicKey,
       email: options.email,
