@@ -2,13 +2,16 @@ import { useState, useMemo } from 'react'
 import { format } from 'date-fns'
 import { AppShell } from '../components/layout/AppShell'
 import { useAppState } from '../context/AppStateContext'
+import { useConfig } from '../context/ConfigContext'
 import type { StatementEntry } from '../types'
 
 export const StatementsPage = () => {
-  const { statements } = useAppState()
+  const { statements, accountSummary } = useAppState()
+  const { config } = useConfig()
+  const currency = accountSummary?.currency || config.currency
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const [channel, setChannel] = useState<'all' | 'momo' | 'bank' | 'system'>('all')
+  const [channel, setChannel] = useState<'all' | 'momo' | 'bank' | 'system' | 'paystack'>('all')
 
   const filtered = useMemo(() => {
     let list: StatementEntry[] = [...statements]
@@ -75,6 +78,7 @@ export const StatementsPage = () => {
                 <option value="all">All</option>
                 <option value="momo">Mobile Money</option>
                 <option value="bank">Bank</option>
+                <option value="paystack">Paystack</option>
                 <option value="system">System</option>
               </select>
             </label>
@@ -112,15 +116,17 @@ export const StatementsPage = () => {
                     </td>
                     <td>
                       {entry.debit && entry.debit > 0
-                        ? `GHS ${entry.debit.toFixed(2)}`
+                        ? `${currency} ${entry.debit.toFixed(2)}`
                         : '-'}
                     </td>
                     <td>
                       {entry.credit && entry.credit > 0
-                        ? `GHS ${entry.credit.toFixed(2)}`
+                        ? `${currency} ${entry.credit.toFixed(2)}`
                         : '-'}
                     </td>
-                    <td>GHS {entry.balance.toLocaleString()}</td>
+                    <td>
+                      {currency} {entry.balance.toLocaleString()}
+                    </td>
                   </tr>
                 ))
               )}

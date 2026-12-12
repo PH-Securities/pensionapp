@@ -2,8 +2,10 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { differenceInCalendarDays } from 'date-fns'
 import type {
+  AccountSummary,
   Contribution,
   Notification,
+  PaymentRecord,
   RegistrationPayload,
   ReminderSetting,
   StatementEntry,
@@ -17,14 +19,21 @@ interface AppState {
   statements: StatementEntry[]
   notifications: Notification[]
   reminders: ReminderSetting[]
+  payments: PaymentRecord[]
+  accountSummary: AccountSummary | null
   isAuthenticating: boolean
 }
 
 interface AppActions {
-  login: (identifier: string, otp: string, method: 'phone' | 'email') => Promise<boolean>
+  login: (
+    identifier: string,
+    password: string,
+    otp: string,
+    method: 'phone' | 'email'
+  ) => Promise<{ success: boolean; error?: string }>
   logout: () => void
   register: (payload: RegistrationPayload) => Promise<{ success: boolean; error?: string }>
-  addContribution: (amount?: number) => Promise<void>
+  addContribution: (amount?: number, paymentReference?: string) => Promise<void>
   toggleReminder: (id: string) => Promise<void>
   linkAccount: (channel: 'momo' | 'bank', value: boolean) => Promise<void>
   updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>
@@ -52,6 +61,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [statements, setStatements] = useState<StatementEntry[]>([])
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [reminders, setReminders] = useState<ReminderSetting[]>([])
+  const [payments, setPayments] = useState<PaymentRecord[]>([])
+  const [accountSummary, setAccountSummary] = useState<AccountSummary | null>(null)
   const [isAuthenticating, setIsAuthenticating] = useState(false)
 
   const refreshAppData = async () => {
@@ -61,6 +72,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setStatements(res.statements)
     setNotifications(res.notifications)
     setReminders(res.reminders)
+    setPayments(res.payments ?? [])
+    setAccountSummary(res.accountSummary ?? null)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(res.user))
   }
 
@@ -77,16 +90,16 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id])
 
-  const login = async (identifier: string, otp: string, method: 'phone' | 'email') => {
+  const login = async (identifier: string, password: string, otp: string, method: 'phone' | 'email') => {
     setIsAuthenticating(true)
     try {
-      const res = await api.login(identifier, otp, method)
+      const res = await api.login(identifier, password, otp, method)
       setUser(res.user)
       localStorage.setItem(STORAGE_KEY, JSON.stringify(res.user))
       await refreshAppData()
-      return true
-    } catch {
-      return false
+      return { success: true }
+    } catch (error) {
+      return { success: false, error: getErrorMessage(error) }
     } finally {
       setIsAuthenticating(false)
     }
@@ -98,6 +111,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setStatements([])
     setNotifications([])
     setReminders([])
+    setPayments([])
+    setAccountSummary(null)
     api.clearToken()
     try {
       localStorage.removeItem(STORAGE_KEY)
@@ -121,9 +136,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }
 
-  const addContribution = async (amount = user?.minimumContribution ?? 500) => {
+  const addContribution = async (amount?: number, paymentReference?: string) => {
     if (!user) return
-    await api.addContribution(amount)
+    const value = amount ?? accountSummary?.nextDebitAmount ?? user.minimumContribution
+    await api.addContribution(value, paymentReference)
     await refreshAppData()
   }
 
@@ -155,6 +171,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         statements,
         notifications,
         reminders,
+        payments,
+        accountSummary,
         isAuthenticating,
         login,
         logout,
@@ -176,11 +194,17 @@ export const useAppState = () => {
   return ctx
 }
 
-export const calculateRetirementInsight = (contributions: Contribution[]) => {
+/** Prefer accountSummary from the API. This helper is a local fallback only. */
+export const calculateRetirementInsight = (
+  contributions: Contribution[],
+  options?: { lumpSumRatio?: number; annuityYears?: number }
+) => {
+  const lumpSumRatio = options?.lumpSumRatio ?? 0.3
+  const annuityYears = options?.annuityYears ?? 20
   const total = contributions.reduce((sum, entry) => sum + entry.amount, 0)
   const interest = contributions.reduce((sum, entry) => sum + entry.interestEarned, 0)
-  const lumpSum = total * 0.3
-  const monthlyPayout = ((total - lumpSum) / (20 * 12)).toFixed(2)
+  const lumpSum = total * lumpSumRatio
+  const monthlyPayout = ((total - lumpSum) / (annuityYears * 12)).toFixed(2)
   return { total, interest, lumpSum, monthlyPayout: Number(monthlyPayout) }
 }
 

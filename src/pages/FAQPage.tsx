@@ -130,7 +130,7 @@ export const FAQPage = () => {
       <footer className="faq-footer">
         <div className="footer-container">
           <div>
-            <p>&copy; 2024 PH Securities. All rights reserved.</p>
+            <p>&copy; 2026 PH Securities. All rights reserved.</p>
             <p style={{ fontSize: '0.875rem', marginTop: '0.5rem', opacity: 0.8 }}>
               Regulated by the National Pensions Regulatory Authority (NPRA). This scheme is managed by licensed trustees in compliance with Ghana's pension regulations.
             </p>

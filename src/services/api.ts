@@ -1,4 +1,4 @@
-import type { RegistrationPayload, UserProfile } from '../types'
+import type { AccountSummary, AppConfig, PaymentRecord, RegistrationPayload, UserProfile } from '../types'
 
 /** Base URL without trailing slash; paths must start with `/` */
 const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL ?? 'https://api.penappgh.com').replace(/\/+$/, '')
@@ -33,14 +33,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   clearToken,
-  async login(identifier: string, otp: string, method: 'phone' | 'email') {
-    const payload = method === 'email' ? { email: identifier, otp } : { phone: identifier, otp }
+  async verifyCredentials(identifier: string, password: string, method: 'phone' | 'email') {
+    const payload =
+      method === 'email'
+        ? { email: identifier, password }
+        : { phone: identifier, password }
+    return request<{ ok: boolean; method: string; destination: string }>('/api/auth/verify-credentials', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  async login(identifier: string, password: string, otp: string, method: 'phone' | 'email') {
+    const payload =
+      method === 'email'
+        ? { email: identifier, password, otp }
+        : { phone: identifier, password, otp }
     const res = await request<{ token: string; user: UserProfile }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
     setToken(res.token)
     return res
+  },
+  async checkAvailability(phone: string, email: string) {
+    return request<{ ok: boolean }>('/api/auth/check-availability', {
+      method: 'POST',
+      body: JSON.stringify({ phone, email }),
+    })
   },
   async register(payload: RegistrationPayload) {
     const res = await request<{ token: string; user: UserProfile }>('/api/auth/register', {
@@ -57,12 +76,68 @@ export const api = {
       statements: any[]
       notifications: any[]
       reminders: any[]
+      payments: PaymentRecord[]
+      accountSummary: AccountSummary
     }>('/api/bootstrap')
   },
-  addContribution(amount: number) {
+  getPaymentHistory(params?: { limit?: number; offset?: number; purpose?: string }) {
+    const query = new URLSearchParams()
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    if (params?.offset != null) query.set('offset', String(params.offset))
+    if (params?.purpose) query.set('purpose', params.purpose)
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<{ payments: PaymentRecord[] }>(`/api/payments/history${suffix}`)
+  },
+  getAccountSummary() {
+    return request<{ accountSummary: AccountSummary }>('/api/payments/summary')
+  },
+  getAppConfig() {
+    return request<AppConfig>('/api/config')
+  },
+  getPaymentConfig() {
+    return request<AppConfig & { publicKey: string | null }>('/api/payments/config')
+  },
+  initializePayment(payload: {
+    email: string
+    purpose: 'setup_fee' | 'contribution' | 'auto_debit'
+    amountGhs?: number
+    metadata?: Record<string, unknown>
+    callbackUrl?: string
+  }) {
+    return request<{
+      reference: string
+      accessCode: string
+      authorizationUrl: string
+      amountGhs: number
+      currency: string
+      publicKey: string
+      purpose: string
+    }>('/api/payments/initialize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  verifyPayment(reference: string, extras?: { expectPurpose?: string; expectAmountGhs?: number }) {
+    return request<{
+      ok: boolean
+      alreadyVerified: boolean
+      payment: {
+        reference: string
+        status: string
+        purpose: string
+        amount: number
+        currency: string
+        channel: string | null
+      }
+    }>('/api/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify({ reference, ...extras }),
+    })
+  },
+  addContribution(amount: number, paymentReference?: string) {
     return request<{ contribution: any }>('/api/contributions', {
       method: 'POST',
-      body: JSON.stringify({ amount }),
+      body: JSON.stringify({ amount, paymentReference }),
     })
   },
   toggleReminder(id: string) {

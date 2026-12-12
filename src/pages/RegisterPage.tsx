@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../context/AppStateContext'
+import { useConfig } from '../context/ConfigContext'
+import { api } from '../services/api'
+import { openPaystackCheckout } from '../services/paystackCheckout'
 import type { RegistrationPayload } from '../types'
 
 const steps = ['Contact', 'Verification', 'Plan setup', 'Next of kin', 'Initial charge'] as const
@@ -32,19 +35,48 @@ const detectMomoNetwork = (value: string) => {
 
 export const RegisterPage = () => {
   const { register, isAuthenticating } = useAppState()
+  const { config } = useConfig()
   const [currentStep, setCurrentStep] = useState(0)
   const [error, setError] = useState('')
+  const [isCheckingContact, setIsCheckingContact] = useState(false)
   const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone')
   const [otp, setOtp] = useState('')
+  const errorRef = useRef<HTMLParagraphElement>(null)
   const navigate = useNavigate()
+  const setupFeeGhs = config.setupFeeGhs
+  const minContribution = config.minimumContributionGhs
+  const retirementAge = config.retirementAge
+  const paymentReady = config.paymentSystemReady
+  const paystackPublicKey = config.paystackPublicKey
+
+  useEffect(() => {
+    if (!error) return
+    errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [error, currentStep])
+
+  useEffect(() => {
+    setForm((prev) =>
+      prev.retirementAge === retirementAge ? prev : { ...prev, retirementAge }
+    )
+  }, [retirementAge])
+
+  const stepError = error ? (
+    <p ref={errorRef} className="form-error" role="alert">
+      {error}
+    </p>
+  ) : null
 
   const [form, setForm] = useState({
     firstName: '',
     lastName: '',
     phone: '',
     email: '',
+    password: '',
+    confirmPassword: '',
+    dateOfBirth: '',
+    placeOfBirth: '',
     minimumContribution: '',
-    retirementAge: 60,
+    retirementAge,
     momo: true,
     bank: false,
     momoNumber: '',
@@ -83,6 +115,11 @@ export const RegisterPage = () => {
     if (!/^\+?\d{10,15}$/.test(form.phone.trim())) return 'Enter a valid phone number (10 to 15 digits).'
     if (!form.email.trim()) return 'Email is required.'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address.'
+    if (!form.password.trim()) return 'Password is required.'
+    if (form.password.length < 6) return 'Password must be at least 6 characters.'
+    if (form.password !== form.confirmPassword) return 'Passwords do not match.'
+    if (!form.dateOfBirth.trim()) return 'Date of birth is required.'
+    if (!form.placeOfBirth.trim()) return 'Place of birth is required.'
     return ''
   }
 
@@ -90,8 +127,12 @@ export const RegisterPage = () => {
     if (!form.minimumContribution.trim()) return 'Minimum monthly amount is required.'
     const amount = Number(form.minimumContribution)
     if (Number.isNaN(amount)) return 'Minimum monthly amount must be a number.'
-    if (amount < 100) return 'Minimum monthly amount must be at least GHS 100.'
-    if (form.retirementAge !== 60) return 'Retirement age must be 60.'
+    if (amount < minContribution) {
+      return `Minimum monthly amount must be at least ${config.currency} ${minContribution}.`
+    }
+    if (form.retirementAge !== retirementAge) {
+      return `Retirement age must be ${retirementAge}.`
+    }
     if (!form.momo && !form.bank) return 'Please choose a payment method.'
     if (form.momo) {
       if (!form.momoNumber.trim()) return 'Mobile money number is required.'
@@ -117,13 +158,23 @@ export const RegisterPage = () => {
     return ''
   }
 
-  const handleContactContinue = () => {
+  const handleContactContinue = async () => {
     const validationError = validateContactStep()
     if (validationError) {
       setError(validationError)
       return
     }
+
+    setIsCheckingContact(true)
     setError('')
+    try {
+      await api.checkAvailability(form.phone.trim(), form.email.trim())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Phone or email is already registered.')
+      setIsCheckingContact(false)
+      return
+    }
+    setIsCheckingContact(false)
     setCurrentStep(1)
   }
 
@@ -187,6 +238,9 @@ export const RegisterPage = () => {
       lastName: form.lastName.trim(),
       phone: form.phone.trim(),
       email: form.email.trim(),
+      password: form.password,
+      dateOfBirth: form.dateOfBirth,
+      placeOfBirth: form.placeOfBirth.trim(),
       minimumContribution: Number(form.minimumContribution),
       retirementAge: form.retirementAge,
       nextOfKin: {
@@ -217,12 +271,46 @@ export const RegisterPage = () => {
             },
           },
     }
-    const result = await register(payload)
-    if (!result.success) {
-      setError(result.error ?? 'Registration failed. Please review your details and try again.')
-      return
+
+    try {
+      if (paymentReady) {
+        const init = await api.initializePayment({
+          email: payload.email,
+          purpose: 'setup_fee',
+          amountGhs: setupFeeGhs,
+          metadata: { phone: payload.phone },
+        })
+        const publicKey = init.publicKey || paystackPublicKey
+        if (!publicKey) throw new Error('Paystack public key is missing on the server config.')
+
+        sessionStorage.setItem('pensionapp:paymentReturnTo', '/register')
+        const checkout = await openPaystackCheckout({
+          publicKey,
+          email: payload.email,
+          amountGhs: init.amountGhs,
+          reference: init.reference,
+          currency: init.currency || config.currency,
+        })
+        await api.verifyPayment(checkout.reference, {
+          expectPurpose: 'setup_fee',
+          expectAmountGhs: setupFeeGhs,
+        })
+        payload.paymentReference = checkout.reference
+      }
+
+      const result = await register(payload)
+      if (!result.success) {
+        const message = result.error ?? 'Registration failed. Please review your details and try again.'
+        setError(message)
+        if (/phone already registered|email already registered/i.test(message)) {
+          setCurrentStep(0)
+        }
+        return
+      }
+      navigate('/dashboard')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Payment or registration failed. Please try again.')
     }
-    navigate('/dashboard')
   }
 
   const goToPreviousStep = () => {
@@ -265,7 +353,6 @@ export const RegisterPage = () => {
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
-          {error && <p className="form-error">{error}</p>}
           {currentStep === 0 && (
             <>
               <div className="auth-method-group">
@@ -305,8 +392,47 @@ export const RegisterPage = () => {
                 {authMethod === 'email' ? 'Email address (used for sign-in)' : 'Email address'}
                 <input type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} required />
               </label>
-              <button type="button" className="primary" onClick={handleContactContinue}>
-                Continue to OTP
+              <label>
+                Password
+                <input
+                  type="password"
+                  value={form.password}
+                  onChange={(e) => updateField('password', e.target.value)}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+              <label>
+                Confirm password
+                <input
+                  type="password"
+                  value={form.confirmPassword}
+                  onChange={(e) => updateField('confirmPassword', e.target.value)}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+              <label>
+                Date of birth
+                <input
+                  type="date"
+                  value={form.dateOfBirth}
+                  onChange={(e) => updateField('dateOfBirth', e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Place of birth
+                <input
+                  value={form.placeOfBirth}
+                  onChange={(e) => updateField('placeOfBirth', e.target.value)}
+                  placeholder="e.g. Accra"
+                  required
+                />
+              </label>
+              {stepError}
+              <button type="button" className="primary" onClick={handleContactContinue} disabled={isCheckingContact}>
+                {isCheckingContact ? 'Checking details…' : 'Continue to OTP'}
               </button>
             </>
           )}
@@ -318,6 +444,7 @@ export const RegisterPage = () => {
                 Enter OTP
                 <input value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="Default for now: 123456" required />
               </label>
+              {stepError}
               <button type="button" className="primary ghost" onClick={goToPreviousStep}>
                 Back
               </button>
@@ -334,20 +461,28 @@ export const RegisterPage = () => {
                 <input
                   type="number"
                   value={form.minimumContribution}
-                  placeholder="400"
+                  placeholder={String(minContribution)}
                   onChange={(e) => updateField('minimumContribution', e.target.value)}
                   required
-                  min={100}
+                  min={minContribution}
                 />
                 <small style={{ color: 'var(--ph-text-light)', fontSize: '0.875rem', marginTop: '0.25rem', display: 'block' }}>
-                  Note: Contributions up to 16.5% of basic salary are tax-deductible
+                  Minimum {config.currency} {minContribution}. Contributions up to 16.5% of basic salary are tax-deductible.
                 </small>
               </label>
               <label>
-                Retirement age (Standard: 60 years)
-                <input type="number" min={60} max={60} value={form.retirementAge} onChange={(e) => updateField('retirementAge', Number(e.target.value))} required readOnly />
+                Retirement age (Standard: {retirementAge} years)
+                <input
+                  type="number"
+                  min={retirementAge}
+                  max={retirementAge}
+                  value={form.retirementAge}
+                  onChange={(e) => updateField('retirementAge', Number(e.target.value))}
+                  required
+                  readOnly
+                />
                 <small style={{ color: 'var(--ph-text-light)', fontSize: '0.875rem', marginTop: '0.25rem', display: 'block' }}>
-                  Standard retirement age in Ghana is 60 years as per NPRA regulations
+                  Standard retirement age in Ghana is {retirementAge} years as per NPRA regulations
                 </small>
               </label>
               <div className="auth-method-group">
@@ -455,6 +590,7 @@ export const RegisterPage = () => {
                   </label>
                 </>
               )}
+              {stepError}
               <button type="button" className="primary" onClick={handlePlanContinue}>
                 Continue
               </button>
@@ -478,8 +614,23 @@ export const RegisterPage = () => {
                 Contact phone
                 <input value={form.nextOfKinPhone} onChange={(e) => updateField('nextOfKinPhone', e.target.value)} required />
               </label>
+              <p className="info-box">
+                When payments go live, a one-time{' '}
+                <strong>
+                  {config.currency} {setupFeeGhs}
+                </strong>{' '}
+                setup charge will apply at the final step.
+                {!paymentReady && (
+                  <>
+                    {' '}
+                    Payments are not live yet—you can continue and complete signup now; the setup charge will apply only
+                    after the payment system is enabled.
+                  </>
+                )}
+              </p>
+              {stepError}
               <button type="button" className="primary" onClick={handleNextOfKinContinue}>
-                Continue to GHS 5 charge
+                Continue to setup charge
               </button>
               <button type="button" className="primary ghost" onClick={goToPreviousStep}>
                 Back
@@ -490,11 +641,35 @@ export const RegisterPage = () => {
           {currentStep === 4 && (
             <>
               <p className="info-box">
-                A mandatory one-time <strong>GHS 5</strong> setup charge will be applied to your account when you complete
-                sign up. This appears as an account setup fee in your statement.
+                {paymentReady ? (
+                  <>
+                    A mandatory one-time{' '}
+                    <strong>
+                      {config.currency} {setupFeeGhs}
+                    </strong>{' '}
+                    setup charge will be applied when you complete sign up (shown as an account setup fee on your
+                    statement).
+                  </>
+                ) : (
+                  <>
+                    A one-time{' '}
+                    <strong>
+                      {config.currency} {setupFeeGhs}
+                    </strong>{' '}
+                    setup charge will apply when payments go live (shown as an account setup fee on your statement). You
+                    can finish signup now—no charge until then.
+                  </>
+                )}
               </p>
+              {stepError}
               <button type="submit" className="primary" disabled={isAuthenticating}>
-                {isAuthenticating ? 'Processing charge…' : 'Confirm GHS 5 charge & finish'}
+                {paymentReady
+                  ? isAuthenticating
+                    ? 'Processing charge…'
+                    : `Confirm ${config.currency} ${setupFeeGhs} charge & finish`
+                  : isAuthenticating
+                    ? 'Finishing signup…'
+                    : 'Finish signup'}
               </button>
               <button type="button" className="primary ghost" onClick={goToPreviousStep} disabled={isAuthenticating}>
                 Back

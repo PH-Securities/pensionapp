@@ -14,6 +14,11 @@ export interface PaymentDetails {
     accountName: string
     branchCode: string
   }
+  paystack?: {
+    authorizationCode?: string
+    channel?: string | null
+    reference?: string
+  }
 }
 
 export interface UserProfile {
@@ -23,6 +28,8 @@ export interface UserProfile {
   phone: string
   email: string
   verified: boolean
+  dateOfBirth?: string
+  placeOfBirth?: string
   minimumContribution: number
   retirementAge: number
   nextOfKin: {
@@ -35,6 +42,7 @@ export interface UserProfile {
   dueDay: number
   referralCode: string
   joinedOn: string
+  currentBalance?: number
 }
 
 export interface Contribution {
@@ -43,6 +51,63 @@ export interface Contribution {
   amount: number
   interestEarned: number
   status: 'completed' | 'pending' | 'failed'
+  paymentReference?: string
+  createdAt?: string
+}
+
+export interface PaymentRecord {
+  id: string
+  userId?: string | null
+  email: string
+  purpose: 'setup_fee' | 'contribution' | 'auto_debit' | string
+  amount: number
+  currency: string
+  reference: string
+  status: string
+  channel?: string | null
+  paidAt?: string | null
+  createdAt?: string
+}
+
+export interface AccountSummary {
+  currency: string
+  currentBalance: number
+  minimumContribution: number
+  nextDebitAmount: number
+  dueDay: number
+  retirementAge?: number
+  totalContributed: number
+  totalInterest: number
+  totalFees: number
+  estimatedLumpSum?: number
+  projectedMonthlyPension?: number
+  lumpSumRatio?: number
+  annuityYears?: number
+  payments: {
+    totalPayments: number
+    successfulPayments: number
+    totalContributionsPaid: number
+    totalSetupFeesPaid: number
+    totalAutoDebitsPaid: number
+    totalPaid: number
+  }
+}
+
+export interface AppConfig {
+  currency: string
+  paymentSystemReady: boolean
+  paystackPublicKey: string | null
+  publicKey?: string | null
+  setupFeeGhs: number
+  minimumContributionGhs: number
+  typicalStarterGhs: number
+  retirementAge: number
+  defaultDueDay: number
+  contributionInterestRate: number
+  lumpSumRatio: number
+  annuityYears: number
+  channels: string[]
+  purposes: string[]
 }
 
 export interface Notification {
@@ -60,7 +125,9 @@ export interface StatementEntry {
   debit?: number
   credit?: number
   balance: number
-  channel: 'momo' | 'bank' | 'system'
+  channel: 'momo' | 'bank' | 'system' | 'paystack' | string
+  paymentReference?: string
+  createdAt?: string
 }
 
 export interface ReminderSetting {
@@ -75,6 +142,9 @@ export interface RegistrationPayload {
   lastName: string
   phone: string
   email: string
+  password: string
+  dateOfBirth: string
+  placeOfBirth: string
   minimumContribution: number
   retirementAge: number
   nextOfKin: {
@@ -87,4 +157,6 @@ export interface RegistrationPayload {
     bank: boolean
   }
   paymentDetails?: PaymentDetails
+  /** Required when payments are live — Paystack reference for setup fee */
+  paymentReference?: string
 }

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useConfig } from '../context/ConfigContext'
 import './LandingPage.css'
 
 const featureItems = [
@@ -69,6 +70,9 @@ const humanStories = [
 ]
 
 export const LandingPage = () => {
+  const { config } = useConfig()
+  const starterAmount = config.typicalStarterGhs
+
   return (
     <div className="landing-page">
       <nav className="landing-nav">
@@ -107,7 +111,9 @@ export const LandingPage = () => {
               </div>
             </div>
             <div className="hero-stat-float" aria-hidden="true">
-              <strong>₵ 400</strong>
+              <strong>
+                ₵ {starterAmount}
+              </strong>
               <small>Typical monthly starter</small>
             </div>
           </div>
@@ -159,7 +165,7 @@ export const LandingPage = () => {
                 <p>Set your monthly contribution once and keep your savings consistent.</p>
               </div>
               <div className="benefit-item">
-                <h4>Retirement Planning at 60</h4>
+                <h4>Retirement Planning at {config.retirementAge}</h4>
                 <p>Plan confidently around Ghana&apos;s standard retirement age with clear projections.</p>
               </div>
             </div>
@@ -178,7 +184,7 @@ export const LandingPage = () => {
       <footer className="landing-footer">
         <div className="footer-container">
           <div>
-            <p>&copy; 2024 PH Securities. All rights reserved.</p>
+            <p>&copy; 2026 PH Securities. All rights reserved.</p>
             <p className="footer-note">
               Regulated by the National Pensions Regulatory Authority (NPRA). This scheme is managed by licensed trustees in compliance with Ghana&apos;s pension regulations.
             </p>

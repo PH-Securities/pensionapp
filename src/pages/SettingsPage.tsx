@@ -3,9 +3,14 @@ import { useLocation } from 'react-router-dom'
 import { format } from 'date-fns'
 import { AppShell } from '../components/layout/AppShell'
 import { useAppState } from '../context/AppStateContext'
+import { useConfig } from '../context/ConfigContext'
 
 export const SettingsPage = () => {
-  const { user, reminders, toggleReminder, linkAccount, updateUserProfile } = useAppState()
+  const { user, reminders, toggleReminder, linkAccount, updateUserProfile, accountSummary } = useAppState()
+  const { config } = useConfig()
+  const currency = accountSummary?.currency || config.currency
+  const minContribution = config.minimumContributionGhs
+  const retirementAge = config.retirementAge
   const [isEditingProfile, setIsEditingProfile] = useState(false)
   const [profileForm, setProfileForm] = useState({
     firstName: '',
@@ -219,10 +224,11 @@ export const SettingsPage = () => {
               <input
                 className="setting-value"
                 type="number"
-                min={18}
-                max={80}
+                min={retirementAge}
+                max={retirementAge}
                 value={profileForm.retirementAge}
                 onChange={(e) => handleProfileChange('retirementAge', e.target.value)}
+                readOnly
               />
             ) : (
               <span className="setting-value">{user.retirementAge}</span>
@@ -234,13 +240,15 @@ export const SettingsPage = () => {
               <input
                 className="setting-value"
                 type="number"
-                min={0}
-                step={10}
+                min={minContribution}
+                step={minContribution}
                 value={profileForm.minimumContribution}
                 onChange={(e) => handleProfileChange('minimumContribution', e.target.value)}
               />
             ) : (
-              <span className="setting-value">GHS {user.minimumContribution.toFixed(2)} / month</span>
+              <span className="setting-value">
+                {currency} {user.minimumContribution.toFixed(2)} / month
+              </span>
             )}
           </div>
           <div className="setting-row">
@@ -316,6 +324,17 @@ export const SettingsPage = () => {
               />
               <span />
             </label>
+          </li>
+          <li>
+            <div>
+              <strong>Paystack authorization</strong>
+              <p>
+                {(user.paymentDetails as { paystack?: { authorizationCode?: string } } | null | undefined)?.paystack
+                  ?.authorizationCode
+                  ? 'Saved for recurring charges (auto-debit skeleton ready)'
+                  : 'Not saved yet — complete a Paystack payment to store a mandate'}
+              </p>
+            </div>
           </li>
         </ul>
       </section>

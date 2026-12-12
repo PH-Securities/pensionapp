@@ -1,29 +1,63 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { useAppState } from '../context/AppStateContext'
+import { api } from '../services/api'
+
+export type LoginDraft = {
+  authMethod: 'phone' | 'email'
+  identifier: string
+  password: string
+}
 
 export const LoginPage = () => {
-  const { login, isAuthenticating } = useAppState()
   const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone')
   const [identifier, setIdentifier] = useState('')
-  const [otp, setOtp] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [isChecking, setIsChecking] = useState(false)
   const navigate = useNavigate()
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleContinue = async (event: FormEvent) => {
     event.preventDefault()
     setError('')
-    if (otp.trim() !== '123456') {
-      setError('Invalid OTP. Use default OTP 123456.')
+
+    const trimmedId = identifier.trim()
+    const trimmedPassword = password.trim()
+
+    if (!trimmedId) {
+      setError(authMethod === 'email' ? 'Email address is required.' : 'Phone number is required.')
       return
     }
-    const success = await login(identifier.trim(), otp, authMethod)
-    if (!success) {
-      setError('Sign-in failed. Please confirm your email/phone and OTP, then try again.')
+    if (authMethod === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedId)) {
+      setError('Enter a valid email address.')
       return
     }
-    navigate('/dashboard')
+    if (authMethod === 'phone' && !/^\+?\d{10,15}$/.test(trimmedId)) {
+      setError('Enter a valid phone number (10 to 15 digits).')
+      return
+    }
+    if (!trimmedPassword) {
+      setError('Password is required.')
+      return
+    }
+
+    setIsChecking(true)
+    try {
+      await api.verifyCredentials(trimmedId, trimmedPassword, authMethod)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid credentials. Please try again.')
+      setIsChecking(false)
+      return
+    }
+    setIsChecking(false)
+
+    const draft: LoginDraft = {
+      authMethod,
+      identifier: trimmedId,
+      password: trimmedPassword,
+    }
+    sessionStorage.setItem('pensionapp:loginDraft', JSON.stringify(draft))
+    navigate('/login/otp', { state: draft })
   }
 
   return (
@@ -33,12 +67,12 @@ export const LoginPage = () => {
           <Link to="/" className="auth-logo">
             <img src="/logo.jpeg" alt="PH Securities" />
           </Link>
-          <p className="eyebrow">Secure sign-in</p>
+          <p className="eyebrow">Secure sign-in · Step 1 of 2</p>
           <h1>Sign in to your Tier 3 account</h1>
-          <p>Enter your registered phone number and one-time password.</p>
+          <p>Enter your {authMethod === 'email' ? 'email' : 'phone number'} and password. You will confirm with an OTP next.</p>
         </header>
 
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form onSubmit={handleContinue} className="auth-form">
           <div className="auth-method-group">
             <p className="auth-method-label">Sign in with</p>
             <div className="auth-method-picker" role="radiogroup" aria-label="Sign in method">
@@ -74,22 +108,29 @@ export const LoginPage = () => {
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder={authMethod === 'email' ? 'you@example.com' : '+233501234567'}
+              autoComplete={authMethod === 'email' ? 'email' : 'tel'}
               required
             />
           </label>
 
           <label>
-            OTP code
-            <input value={otp} onChange={(e) => setOtp(e.target.value)} maxLength={6} placeholder="Default for now: 123456" required />
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
             <small style={{ color: 'var(--ph-text-light)', fontSize: '0.825rem', marginTop: '0.35rem', display: 'block' }}>
-              Current default OTP: 123456
+              Demo user: password <strong>Password123</strong> (kwaku@example.com or +233501234567)
             </small>
           </label>
 
           {error && <p className="form-error">{error}</p>}
 
-          <button type="submit" className="primary" disabled={isAuthenticating}>
-            {isAuthenticating ? 'Verifying...' : 'Sign in'}
+          <button type="submit" className="primary" disabled={isChecking}>
+            {isChecking ? 'Checking credentials…' : 'Continue to OTP'}
           </button>
         </form>
 

@@ -1,14 +1,17 @@
 import { useAppState } from '../../context/AppStateContext'
+import { useConfig } from '../../context/ConfigContext'
 
 export const ContributionTrend = () => {
-  const { contributions } = useAppState()
+  const { contributions, accountSummary } = useAppState()
+  const { config } = useConfig()
+  const currency = accountSummary?.currency || config.currency
   const recent = [...contributions].slice(0, 6).reverse()
-  const maxAmount = Math.max(...recent.map((c) => c.amount))
+  const maxAmount = Math.max(...recent.map((c) => c.amount), 0) || 1
 
   const handleDownloadCsv = () => {
     if (!contributions.length) return
 
-    const header = ['Month', 'Amount (GHS)', 'Status']
+    const header = ['Month', `Amount (${currency})`, 'Status']
     const rows = contributions.map((entry) => [
       entry.month,
       entry.amount.toFixed(2),
@@ -35,27 +38,33 @@ export const ContributionTrend = () => {
       <header className="panel-header">
         <div>
           <h3>Contribution trend</h3>
-          <p>Past 6 months including pending debit</p>
+          <p>{contributions.length ? 'Your recorded contributions' : 'No contributions yet'}</p>
         </div>
-        <button className="link-btn" type="button" onClick={handleDownloadCsv}>
+        <button className="link-btn" type="button" onClick={handleDownloadCsv} disabled={!contributions.length}>
           Download CSV
         </button>
       </header>
 
-      <div className="trend-grid">
-        {recent.map((entry) => (
-          <div key={entry.id} className="trend-column">
-            <div className="bar-wrapper" title={`GHS ${entry.amount}`}>
-              <span className={`status-dot ${entry.status}`} />
-              <div className="bar-track">
-                <div className="bar" style={{ height: `${(entry.amount / maxAmount) * 100}%` }} />
+      {recent.length === 0 ? (
+        <p className="info-box">When you make your first contribution, it will show up here.</p>
+      ) : (
+        <div className="trend-grid">
+          {recent.map((entry) => (
+            <div key={entry.id} className="trend-column">
+              <div className="bar-wrapper" title={`${currency} ${entry.amount}`}>
+                <span className={`status-dot ${entry.status}`} />
+                <div className="bar-track">
+                  <div className="bar" style={{ height: `${(entry.amount / maxAmount) * 100}%` }} />
+                </div>
               </div>
+              <strong>
+                {currency} {entry.amount}
+              </strong>
+              <small>{entry.month}</small>
             </div>
-            <strong>GHS {entry.amount}</strong>
-            <small>{entry.month}</small>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
