@@ -325,17 +325,6 @@ export const SettingsPage = () => {
               <span />
             </label>
           </li>
-          <li>
-            <div>
-              <strong>Paystack authorization</strong>
-              <p>
-                {(user.paymentDetails as { paystack?: { authorizationCode?: string } } | null | undefined)?.paystack
-                  ?.authorizationCode
-                  ? 'Saved for recurring charges (auto-debit skeleton ready)'
-                  : 'Not saved yet — complete a Paystack payment to store a mandate'}
-              </p>
-            </div>
-          </li>
         </ul>
       </section>
 

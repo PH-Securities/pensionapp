@@ -24,7 +24,7 @@ const SCRIPT_SRC = 'https://js.paystack.co/v1/inline.js'
 export const loadPaystackScript = () =>
   new Promise<void>((resolve, reject) => {
     if (typeof window === 'undefined') {
-      reject(new Error('Paystack can only run in the browser'))
+      reject(new Error('Checkout can only run in the browser'))
       return
     }
     if (window.PaystackPop) {
@@ -34,7 +34,7 @@ export const loadPaystackScript = () =>
     const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null
     if (existing) {
       existing.addEventListener('load', () => resolve())
-      existing.addEventListener('error', () => reject(new Error('Failed to load Paystack')))
+      existing.addEventListener('error', () => reject(new Error('Failed to load checkout')))
       return
     }
     const script = document.createElement('script')
@@ -42,11 +42,11 @@ export const loadPaystackScript = () =>
     script.src = SCRIPT_SRC
     script.async = true
     script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Failed to load Paystack'))
+    script.onerror = () => reject(new Error('Failed to load checkout'))
     document.body.appendChild(script)
   })
 
-/** Opens Paystack Inline. `amountGhs` is converted to pesewas. */
+/** Opens hosted checkout. `amountGhs` is converted to pesewas. */
 export const openPaystackCheckout = async (options: {
   publicKey: string
   email: string
@@ -56,7 +56,7 @@ export const openPaystackCheckout = async (options: {
 }) => {
   await loadPaystackScript()
   const PaystackPop = window.PaystackPop
-  if (!PaystackPop) throw new Error('Paystack failed to initialize')
+  if (!PaystackPop) throw new Error('Checkout failed to initialize')
 
   return new Promise<{ reference: string }>((resolve, reject) => {
     const handler = new PaystackPop()

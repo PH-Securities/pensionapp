@@ -157,6 +157,6 @@ export interface RegistrationPayload {
     bank: boolean
   }
   paymentDetails?: PaymentDetails
-  /** Required when payments are live — Paystack reference for setup fee */
+  /** Optional payment reference when online checkout is enabled */
   paymentReference?: string
 }

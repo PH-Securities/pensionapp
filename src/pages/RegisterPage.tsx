@@ -7,7 +7,7 @@ import { api } from '../services/api'
 import { openPaystackCheckout } from '../services/paystackCheckout'
 import type { RegistrationPayload } from '../types'
 
-const steps = ['Contact', 'Verification', 'Plan setup', 'Next of kin', 'Initial charge'] as const
+const steps = ['Contact', 'Verification', 'Plan setup', 'Next of kin', 'Confirm'] as const
 const ghanaBanks = [
   'Absa Bank Ghana',
   'Access Bank Ghana',
@@ -281,7 +281,7 @@ export const RegisterPage = () => {
           metadata: { phone: payload.phone },
         })
         const publicKey = init.publicKey || paystackPublicKey
-        if (!publicKey) throw new Error('Paystack public key is missing on the server config.')
+        if (!publicKey) throw new Error('Online checkout is not configured yet.')
 
         sessionStorage.setItem('pensionapp:paymentReturnTo', '/register')
         const checkout = await openPaystackCheckout({
@@ -309,7 +309,7 @@ export const RegisterPage = () => {
       }
       navigate('/dashboard')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Payment or registration failed. Please try again.')
+      setError(err instanceof Error ? err.message : 'Registration failed. Please try again.')
     }
   }
 
@@ -340,7 +340,7 @@ export const RegisterPage = () => {
           </Link>
           <p className="eyebrow">5 quick steps</p>
           <h1>Sign up for Tier 3</h1>
-          <p>Complete KYC, verification, account linking and mandate setup.</p>
+          <p>Complete KYC, verification, and account linking.</p>
         </header>
 
         <div className="stepper">
@@ -615,22 +615,11 @@ export const RegisterPage = () => {
                 <input value={form.nextOfKinPhone} onChange={(e) => updateField('nextOfKinPhone', e.target.value)} required />
               </label>
               <p className="info-box">
-                When payments go live, a one-time{' '}
-                <strong>
-                  {config.currency} {setupFeeGhs}
-                </strong>{' '}
-                setup charge will apply at the final step.
-                {!paymentReady && (
-                  <>
-                    {' '}
-                    Payments are not live yet—you can continue and complete signup now; the setup charge will apply only
-                    after the payment system is enabled.
-                  </>
-                )}
+                You&apos;re almost done. Next, confirm your details and finish creating your Tier 3 account.
               </p>
               {stepError}
               <button type="button" className="primary" onClick={handleNextOfKinContinue}>
-                Continue to setup charge
+                Continue
               </button>
               <button type="button" className="primary ghost" onClick={goToPreviousStep}>
                 Back
@@ -643,32 +632,27 @@ export const RegisterPage = () => {
               <p className="info-box">
                 {paymentReady ? (
                   <>
-                    A mandatory one-time{' '}
+                    To finish signup, we&apos;ll collect a one-time account setup fee of{' '}
                     <strong>
                       {config.currency} {setupFeeGhs}
                     </strong>{' '}
-                    setup charge will be applied when you complete sign up (shown as an account setup fee on your
-                    statement).
+                    using your linked mobile money or bank details.
                   </>
                 ) : (
                   <>
-                    A one-time{' '}
-                    <strong>
-                      {config.currency} {setupFeeGhs}
-                    </strong>{' '}
-                    setup charge will apply when payments go live (shown as an account setup fee on your statement). You
-                    can finish signup now—no charge until then.
+                    Review your details and finish signup. Monthly contributions will use your linked mobile money or
+                    bank account.
                   </>
                 )}
               </p>
               {stepError}
               <button type="submit" className="primary" disabled={isAuthenticating}>
-                {paymentReady
-                  ? isAuthenticating
-                    ? 'Processing charge…'
-                    : `Confirm ${config.currency} ${setupFeeGhs} charge & finish`
-                  : isAuthenticating
-                    ? 'Finishing signup…'
+                {isAuthenticating
+                  ? paymentReady
+                    ? 'Processing…'
+                    : 'Finishing signup…'
+                  : paymentReady
+                    ? 'Confirm & finish signup'
                     : 'Finish signup'}
               </button>
               <button type="button" className="primary ghost" onClick={goToPreviousStep} disabled={isAuthenticating}>

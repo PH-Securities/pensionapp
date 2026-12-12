@@ -11,7 +11,7 @@ export const StatementsPage = () => {
   const currency = accountSummary?.currency || config.currency
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const [channel, setChannel] = useState<'all' | 'momo' | 'bank' | 'system' | 'paystack'>('all')
+  const [channel, setChannel] = useState<'all' | 'momo' | 'bank' | 'system'>('all')
 
   const filtered = useMemo(() => {
     let list: StatementEntry[] = [...statements]
@@ -78,7 +78,6 @@ export const StatementsPage = () => {
                 <option value="all">All</option>
                 <option value="momo">Mobile Money</option>
                 <option value="bank">Bank</option>
-                <option value="paystack">Paystack</option>
                 <option value="system">System</option>
               </select>
             </label>

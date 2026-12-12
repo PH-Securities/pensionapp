@@ -12,6 +12,7 @@ export const AutoDebitCard = () => {
   const [accountNumber, setAccountNumber] = useState('')
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState('')
+  const [payInfo, setPayInfo] = useState('')
   if (!user) return null
 
   const nextDebit = accountSummary?.nextDebitAmount ?? user.minimumContribution
@@ -19,6 +20,7 @@ export const AutoDebitCard = () => {
   const days = daysUntilDebit(dueDay)
   const paymentReady = config.paymentSystemReady
   const currency = accountSummary?.currency || config.currency
+  const amountLabel = `${currency} ${Number(nextDebit).toFixed(2)}`
 
   const openModal = (channel: 'momo' | 'bank') => {
     setActiveModal(channel)
@@ -36,11 +38,12 @@ export const AutoDebitCard = () => {
     closeModal()
   }
 
-  const handleManualTopUp = async () => {
+  const handleTopUp = async () => {
     setPayError('')
-    const amount = nextDebit
+    setPayInfo('')
+
     if (!paymentReady) {
-      setPayError('Payments are not live yet. Contributions will only be recorded after Paystack is enabled.')
+      setPayError('MoMo/bank checkout is not configured on the server yet.')
       return
     }
 
@@ -49,11 +52,11 @@ export const AutoDebitCard = () => {
       const init = await api.initializePayment({
         email: user.email,
         purpose: 'contribution',
-        amountGhs: amount,
+        amountGhs: nextDebit,
         metadata: { userId: user.id },
       })
       const publicKey = init.publicKey || config.paystackPublicKey
-      if (!publicKey) throw new Error('Paystack public key is missing on the server config.')
+      if (!publicKey) throw new Error('MoMo/bank checkout is not configured on the server yet.')
 
       sessionStorage.setItem('pensionapp:paymentReturnTo', '/dashboard')
       const checkout = await openPaystackCheckout({
@@ -65,17 +68,16 @@ export const AutoDebitCard = () => {
       })
       await api.verifyPayment(checkout.reference, {
         expectPurpose: 'contribution',
-        expectAmountGhs: amount,
+        expectAmountGhs: nextDebit,
       })
-      await addContribution(amount, checkout.reference)
+      await addContribution(nextDebit, checkout.reference)
+      setPayInfo(`Top-up of ${amountLabel} confirmed.`)
     } catch (err) {
-      setPayError(err instanceof Error ? err.message : 'Payment failed')
+      setPayError(err instanceof Error ? err.message : 'Top-up failed')
     } finally {
       setPaying(false)
     }
   }
-
-  const hasPaystackMandate = Boolean(user.paymentDetails?.paystack?.authorizationCode)
 
   return (
     <section className="panel auto-debit">
@@ -83,7 +85,7 @@ export const AutoDebitCard = () => {
         <div>
           <h3>Automatic debit</h3>
           <p>
-            Linked to mobile money wallet • Next debit {currency} {Number(nextDebit).toFixed(2)}
+            Funded from mobile money or bank • Next debit {amountLabel}
           </p>
         </div>
         <span className={`badge ${days <= 1 ? 'danger' : 'info'}`}>{days <= 0 ? 'Due today' : `${days} days`}</span>
@@ -91,8 +93,8 @@ export const AutoDebitCard = () => {
 
       <div className="debit-row">
         <div>
-          <strong>{user.accountLinks.momo ? 'MTN MoMo' : 'Add mobile money'}</strong>
-          <p>{user.accountLinks.momo ? 'Auto debit active' : 'Required for seamless monthly deductions'}</p>
+          <strong>{user.accountLinks.momo ? 'Mobile money' : 'Add mobile money'}</strong>
+          <p>{user.accountLinks.momo ? 'Linked for auto debit' : 'Link MoMo for monthly deductions'}</p>
         </div>
         <button className="primary ghost" onClick={() => openModal('momo')}>
           {user.accountLinks.momo ? 'Switch account' : 'Link now'}
@@ -101,37 +103,26 @@ export const AutoDebitCard = () => {
 
       <div className="debit-row">
         <div>
-          <strong>{user.accountLinks.bank ? 'Absa Bank' : 'Add bank account'}</strong>
-          <p>{user.accountLinks.bank ? 'Backup funding source' : 'Optional backup funding source'}</p>
+          <strong>{user.accountLinks.bank ? 'Bank account' : 'Add bank account'}</strong>
+          <p>{user.accountLinks.bank ? 'Linked as backup funding source' : 'Optional backup funding source'}</p>
         </div>
         <button className="primary ghost" onClick={() => openModal('bank')}>
-          {user.accountLinks.bank ? 'Update mandate' : 'Add account'}
+          {user.accountLinks.bank ? 'Update account' : 'Add account'}
         </button>
-      </div>
-
-      <div className="debit-row">
-        <div>
-          <strong>Paystack mandate</strong>
-          <p>
-            {hasPaystackMandate
-              ? 'Authorization saved for future auto-debits'
-              : paymentReady
-                ? 'Complete a contribution to save a reusable Paystack authorization'
-                : 'Enable payments to collect Paystack authorizations for monthly debit'}
-          </p>
-        </div>
       </div>
 
       <footer className="panel-footer">
-        <p>Need to top up ahead of time?</p>
+        <p>Need to top up ahead of time? Pay {amountLabel} with mobile money or bank.</p>
         {payError && <p className="form-error">{payError}</p>}
-        <button className="primary" onClick={handleManualTopUp} disabled={paying || !paymentReady}>
-          {paying
-            ? 'Opening Paystack…'
-            : paymentReady
-              ? 'Pay with Paystack'
-              : 'Top-up available when payments go live'}
+        {payInfo && <p className="info-box">{payInfo}</p>}
+        <button className="primary" onClick={handleTopUp} disabled={paying || !paymentReady}>
+          {paying ? 'Opening checkout…' : `Top up ${amountLabel}`}
         </button>
+        {!paymentReady && (
+          <p className="info-box">
+            Checkout is unavailable until MoMo/bank payments are configured on the server.
+          </p>
+        )}
       </footer>
 
       {activeModal && (
@@ -146,7 +137,6 @@ export const AutoDebitCard = () => {
             <div className="modal-body">
               <p className="modal-helper">
                 Enter the details for your {activeModal === 'momo' ? 'mobile money wallet' : 'bank account'}.
-                {paymentReady && ' Paystack will charge this channel once mandates are enabled.'}
               </p>
               <label className="modal-field">
                 <span>{activeModal === 'momo' ? 'Wallet provider' : 'Bank name'}</span>
