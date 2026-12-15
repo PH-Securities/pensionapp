@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { PasswordField } from '../components/PasswordField'
 import { api } from '../services/api'
 import type { ForgotPasswordDraft } from './ForgotPasswordPage'
 
@@ -165,8 +166,7 @@ export const ForgotPasswordResetPage = () => {
 
           <label>
             New password
-            <input
-              type="password"
+            <PasswordField
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
@@ -176,8 +176,7 @@ export const ForgotPasswordResetPage = () => {
 
           <label>
             Confirm new password
-            <input
-              type="password"
+            <PasswordField
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password"

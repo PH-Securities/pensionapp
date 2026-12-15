@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
+import { PasswordField } from '../components/PasswordField'
 import { api } from '../services/api'
 
 export type LoginDraft = {
@@ -128,8 +129,7 @@ export const LoginPage = () => {
 
           <label>
             Password
-            <input
-              type="password"
+            <PasswordField
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"

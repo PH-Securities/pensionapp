@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { format } from 'date-fns'
 import { AppShell } from '../components/layout/AppShell'
+import { PasswordField } from '../components/PasswordField'
 import { useAppState } from '../context/AppStateContext'
 import { useConfig } from '../context/ConfigContext'
 import { api } from '../services/api'
@@ -402,8 +403,7 @@ export const SettingsPage = () => {
               </p>
               <label className="modal-field">
                 <span>Current password</span>
-                <input
-                  type="password"
+                <PasswordField
                   autoComplete="current-password"
                   value={passwordForm.currentPassword}
                   onChange={(e) => handlePasswordChange('currentPassword', e.target.value)}
@@ -412,8 +412,7 @@ export const SettingsPage = () => {
               </label>
               <label className="modal-field">
                 <span>New password</span>
-                <input
-                  type="password"
+                <PasswordField
                   autoComplete="new-password"
                   value={passwordForm.newPassword}
                   onChange={(e) => handlePasswordChange('newPassword', e.target.value)}
@@ -421,8 +420,7 @@ export const SettingsPage = () => {
               </label>
               <label className="modal-field">
                 <span>Confirm new password</span>
-                <input
-                  type="password"
+                <PasswordField
                   autoComplete="new-password"
                   value={passwordForm.confirmPassword}
                   onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)}

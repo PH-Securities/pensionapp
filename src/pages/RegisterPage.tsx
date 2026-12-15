@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { PasswordField } from '../components/PasswordField'
 import { useAppState } from '../context/AppStateContext'
 import { useConfig } from '../context/ConfigContext'
 import { api, paymentSession } from '../services/api'
@@ -401,8 +402,7 @@ export const RegisterPage = () => {
               </label>
               <label>
                 Password
-                <input
-                  type="password"
+                <PasswordField
                   value={form.password}
                   onChange={(e) => updateField('password', e.target.value)}
                   autoComplete="new-password"
@@ -411,8 +411,7 @@ export const RegisterPage = () => {
               </label>
               <label>
                 Confirm password
-                <input
-                  type="password"
+                <PasswordField
                   value={form.confirmPassword}
                   onChange={(e) => updateField('confirmPassword', e.target.value)}
                   autoComplete="new-password"
