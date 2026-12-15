@@ -42,7 +42,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: 'Request failed' }))
-    throw new Error(body.message ?? 'Request failed')
+    throw new Error(body.message ?? body.error ?? 'Request failed')
   }
 
   return response.json() as Promise<T>
@@ -193,7 +193,7 @@ export const api = {
     })
   },
   changePassword(payload: { currentPassword: string; newPassword: string; confirmPassword: string }) {
-    return request<{ ok: boolean; message: string }>('/api/user/password', {
+    return request<{ ok: boolean; message: string }>('/api/auth/password', {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })

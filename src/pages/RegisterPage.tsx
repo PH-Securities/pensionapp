@@ -305,6 +305,7 @@ export const RegisterPage = () => {
           amountGhs: init.amountGhs,
           reference: init.reference,
           currency: init.currency || config.currency,
+          accessCode: init.accessCode,
         })
         await api.verifyPayment(checkout.reference, {
           expectPurpose: 'setup_fee',

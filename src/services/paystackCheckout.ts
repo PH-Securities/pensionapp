@@ -1,25 +1,24 @@
-type PaystackPopupOptions = {
-  key: string
-  email: string
-  amount: number
-  ref: string
-  currency?: string
-  callback: (response: { reference: string }) => void
-  onClose?: () => void
+type PaystackTransaction = {
+  reference: string
 }
 
-type PaystackPop = {
-  new (): { newTransaction: (options: PaystackPopupOptions) => void }
+type PaystackPopup = {
+  newTransaction: (options: Record<string, unknown>) => void
+  resumeTransaction?: (accessCode: string, callbacks?: Record<string, unknown>) => void
+}
+
+type PaystackPopConstructor = {
+  new (): PaystackPopup
 }
 
 declare global {
   interface Window {
-    PaystackPop?: PaystackPop
+    PaystackPop?: PaystackPopConstructor
   }
 }
 
 const SCRIPT_ID = 'paystack-inline-js'
-const SCRIPT_SRC = 'https://js.paystack.co/v1/inline.js'
+const SCRIPT_SRC = 'https://js.paystack.co/v2/inline.js'
 
 export const loadPaystackScript = () =>
   new Promise<void>((resolve, reject) => {
@@ -27,7 +26,7 @@ export const loadPaystackScript = () =>
       reject(new Error('Checkout can only run in the browser'))
       return
     }
-    if (window.PaystackPop) {
+    if (typeof window.PaystackPop === 'function') {
       resolve()
       return
     }
@@ -35,6 +34,8 @@ export const loadPaystackScript = () =>
     if (existing) {
       existing.addEventListener('load', () => resolve())
       existing.addEventListener('error', () => reject(new Error('Failed to load checkout')))
+      // Script tag exists but PaystackPop may already be ready.
+      if (typeof window.PaystackPop === 'function') resolve()
       return
     }
     const script = document.createElement('script')
@@ -46,28 +47,59 @@ export const loadPaystackScript = () =>
     document.body.appendChild(script)
   })
 
-/** Opens hosted checkout. `amountGhs` is converted to pesewas. */
+/** Opens Paystack Inline v2 checkout. `amountGhs` is converted to pesewas. */
 export const openPaystackCheckout = async (options: {
   publicKey: string
   email: string
   amountGhs: number
   reference: string
   currency?: string
+  accessCode?: string
 }) => {
   await loadPaystackScript()
   const PaystackPop = window.PaystackPop
-  if (!PaystackPop) throw new Error('Checkout failed to initialize')
+  if (typeof PaystackPop !== 'function') {
+    throw new Error('Checkout failed to initialize. Please refresh and try again.')
+  }
 
   return new Promise<{ reference: string }>((resolve, reject) => {
-    const handler = new PaystackPop()
-    handler.newTransaction({
-      key: options.publicKey,
-      email: options.email,
-      amount: Math.round(options.amountGhs * 100),
-      ref: options.reference,
-      currency: options.currency || 'GHS',
-      callback: (response) => resolve({ reference: response.reference }),
-      onClose: () => reject(new Error('Payment window closed before completion')),
-    })
+    let settled = false
+    const succeed = (transaction: PaystackTransaction) => {
+      if (settled) return
+      settled = true
+      resolve({ reference: transaction.reference || options.reference })
+    }
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      reject(new Error(message))
+    }
+
+    try {
+      const popup = new PaystackPop()
+      const callbacks = {
+        onSuccess: succeed,
+        onCancel: () => fail('Payment window closed before completion'),
+        onError: (error: { message?: string }) =>
+          fail(error?.message || 'Payment could not be completed'),
+      }
+
+      // Prefer resuming a backend-initialized transaction when accessCode is available.
+      if (options.accessCode && typeof popup.resumeTransaction === 'function') {
+        popup.resumeTransaction(options.accessCode, callbacks)
+        return
+      }
+
+      popup.newTransaction({
+        key: options.publicKey,
+        email: options.email,
+        amount: Math.round(options.amountGhs * 100),
+        ref: options.reference,
+        currency: options.currency || 'GHS',
+        ...callbacks,
+      })
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Checkout failed to open')
+    }
   })
 }

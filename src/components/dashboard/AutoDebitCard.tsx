@@ -66,6 +66,7 @@ export const AutoDebitCard = () => {
         amountGhs: init.amountGhs,
         reference: init.reference,
         currency: init.currency || currency,
+        accessCode: init.accessCode,
       })
       await api.verifyPayment(checkout.reference, {
         expectPurpose: 'setup_fee',
@@ -111,6 +112,7 @@ export const AutoDebitCard = () => {
         amountGhs: init.amountGhs,
         reference: init.reference,
         currency: init.currency || currency,
+        accessCode: init.accessCode,
       })
       await api.verifyPayment(checkout.reference, {
         expectPurpose: 'contribution',
