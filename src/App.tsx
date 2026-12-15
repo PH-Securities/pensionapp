@@ -4,6 +4,8 @@ import { LandingPage } from './pages/LandingPage'
 import { FAQPage } from './pages/FAQPage'
 import { LoginPage } from './pages/LoginPage'
 import { LoginOtpPage } from './pages/LoginOtpPage'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { ForgotPasswordResetPage } from './pages/ForgotPasswordResetPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { PaymentCallbackPage } from './pages/PaymentCallbackPage'
 import { DashboardPage } from './pages/DashboardPage'
@@ -19,6 +21,8 @@ function App() {
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login/otp" element={<LoginOtpPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/forgot-password/reset" element={<ForgotPasswordResetPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/payments/callback" element={<PaymentCallbackPage />} />
         <Route

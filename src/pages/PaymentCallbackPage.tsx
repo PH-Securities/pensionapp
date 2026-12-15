@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api } from '../services/api'
+import { useAppState } from '../context/AppStateContext'
+import { api, paymentSession } from '../services/api'
 
 /** Payment redirect landing page — verifies reference then sends user onward. */
 export const PaymentCallbackPage = () => {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const [message, setMessage] = useState('Confirming your top-up…')
+  const { addContribution, refreshSession, user } = useAppState()
+  const [message, setMessage] = useState('Confirming your payment…')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -17,20 +19,37 @@ export const PaymentCallbackPage = () => {
       return
     }
 
+    if (!api.hasToken()) {
+      setError('Please sign in to confirm this payment, then return from checkout again.')
+      setMessage('')
+      return
+    }
+
     const run = async () => {
       try {
-        await api.verifyPayment(reference)
-        setMessage('Top-up confirmed. Returning you to the app…')
-        const next = sessionStorage.getItem('pensionapp:paymentReturnTo') || '/dashboard'
-        sessionStorage.removeItem('pensionapp:paymentReturnTo')
+        const verified = await api.verifyPayment(reference)
+        const purpose = verified.payment.purpose
+
+        if (purpose === 'contribution' || purpose === 'auto_debit') {
+          await addContribution(Number(verified.payment.amount), reference)
+          setMessage('Top-up confirmed. Returning you to the app…')
+        } else if (purpose === 'setup_fee') {
+          await refreshSession()
+          setMessage('Setup fee confirmed. Returning you to the app…')
+        } else {
+          await refreshSession()
+          setMessage('Payment confirmed. Returning you to the app…')
+        }
+
+        const next = paymentSession.takeReturnTo(user ? '/dashboard' : '/login')
         setTimeout(() => navigate(next), 800)
       } catch (err) {
         setMessage('')
-        setError(err instanceof Error ? err.message : 'Could not confirm your top-up.')
+        setError(err instanceof Error ? err.message : 'Could not confirm your payment.')
       }
     }
     run()
-  }, [params, navigate])
+  }, [params, navigate, addContribution, refreshSession, user])
 
   return (
     <div className="auth-page">
@@ -47,6 +66,8 @@ export const PaymentCallbackPage = () => {
         <footer>
           <p>
             <Link to="/dashboard">Go to dashboard</Link>
+            {' · '}
+            <Link to="/login">Sign in</Link>
             {' · '}
             <Link to="/">Home</Link>
           </p>

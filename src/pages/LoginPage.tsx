@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { api } from '../services/api'
 
 export type LoginDraft = {
@@ -14,8 +14,21 @@ export const LoginPage = () => {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [info, setInfo] = useState('')
   const [isChecking, setIsChecking] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
+
+  useEffect(() => {
+    const message =
+      location.state && typeof location.state === 'object' && 'passwordResetMessage' in location.state
+        ? String((location.state as { passwordResetMessage?: string }).passwordResetMessage || '')
+        : ''
+    if (message) {
+      setInfo(message)
+      navigate('/login', { replace: true, state: null })
+    }
+  }, [location.state, navigate])
 
   const handleContinue = async (event: FormEvent) => {
     event.preventDefault()
@@ -125,9 +138,13 @@ export const LoginPage = () => {
             <small style={{ color: 'var(--ph-text-light)', fontSize: '0.825rem', marginTop: '0.35rem', display: 'block' }}>
               Demo user: password <strong>Password123</strong> (kwaku@example.com or +233501234567)
             </small>
+            <small style={{ display: 'block', marginTop: '0.5rem' }}>
+              <Link to="/forgot-password">Forgot password?</Link>
+            </small>
           </label>
 
           {error && <p className="form-error">{error}</p>}
+          {info && <p className="info-box">{info}</p>}
 
           <button type="submit" className="primary" disabled={isChecking}>
             {isChecking ? 'Checking credentials…' : 'Continue to OTP'}

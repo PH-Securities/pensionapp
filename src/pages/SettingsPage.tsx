@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { format } from 'date-fns'
 import { AppShell } from '../components/layout/AppShell'
 import { useAppState } from '../context/AppStateContext'
 import { useConfig } from '../context/ConfigContext'
+import { api } from '../services/api'
 
 export const SettingsPage = () => {
   const { user, reminders, toggleReminder, linkAccount, updateUserProfile, accountSummary } = useAppState()
@@ -29,6 +31,15 @@ export const SettingsPage = () => {
     relationship: '',
     phone: '',
   })
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false)
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  })
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordInfo, setPasswordInfo] = useState('')
+  const [savingPassword, setSavingPassword] = useState(false)
 
   useEffect(() => {
     if (user) {
@@ -133,6 +144,72 @@ export const SettingsPage = () => {
       setTimeout(() => setCopying(false), 1500)
     } catch {
       setCopying(false)
+    }
+  }
+
+  const resetPasswordForm = () => {
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    setPasswordError('')
+    setPasswordInfo('')
+    setSavingPassword(false)
+  }
+
+  const openPasswordModal = () => {
+    resetPasswordForm()
+    setPasswordModalOpen(true)
+  }
+
+  const closePasswordModal = () => {
+    if (savingPassword) return
+    setPasswordModalOpen(false)
+    resetPasswordForm()
+  }
+
+  const handlePasswordChange = (field: keyof typeof passwordForm, value: string) => {
+    setPasswordForm((prev) => ({ ...prev, [field]: value }))
+    setPasswordError('')
+    setPasswordInfo('')
+  }
+
+  const handleChangePassword = async (event: FormEvent) => {
+    event.preventDefault()
+    setPasswordError('')
+    setPasswordInfo('')
+
+    if (!passwordForm.currentPassword.trim()) {
+      setPasswordError('Current password is required.')
+      return
+    }
+    if (passwordForm.newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters.')
+      return
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('New password and confirmation do not match.')
+      return
+    }
+    if (passwordForm.currentPassword === passwordForm.newPassword) {
+      setPasswordError('New password must be different from your current password.')
+      return
+    }
+
+    setSavingPassword(true)
+    try {
+      const res = await api.changePassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+        confirmPassword: passwordForm.confirmPassword,
+      })
+      setPasswordInfo(res.message || 'Password updated successfully.')
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+      window.setTimeout(() => {
+        setPasswordModalOpen(false)
+        resetPasswordForm()
+      }, 900)
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Could not update password.')
+    } finally {
+      setSavingPassword(false)
     }
   }
 
@@ -288,6 +365,87 @@ export const SettingsPage = () => {
           </div>
         </div>
       </section>
+
+      <section className="panel settings-section">
+        <header className="panel-header">
+          <div>
+            <h3>Password</h3>
+            <p>Change the password you use to sign in</p>
+          </div>
+          <button type="button" className="security-action" onClick={openPasswordModal}>
+            Change password
+          </button>
+        </header>
+      </section>
+
+      {passwordModalOpen && (
+        <div className="modal-backdrop security-modal-backdrop" onClick={closePasswordModal}>
+          <div
+            className="modal security-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="security-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="modal-header">
+              <div>
+                <p className="security-modal-eyebrow">Password</p>
+                <h3 id="security-modal-title">Change password</h3>
+              </div>
+              <button type="button" className="link-btn" onClick={closePasswordModal} aria-label="Close">
+                ✕
+              </button>
+            </header>
+            <form className="modal-body" onSubmit={handleChangePassword}>
+              <p className="modal-helper">
+                Enter your current password, then choose a new password for your account.
+              </p>
+              <label className="modal-field">
+                <span>Current password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={passwordForm.currentPassword}
+                  onChange={(e) => handlePasswordChange('currentPassword', e.target.value)}
+                  autoFocus
+                />
+              </label>
+              <label className="modal-field">
+                <span>New password</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={passwordForm.newPassword}
+                  onChange={(e) => handlePasswordChange('newPassword', e.target.value)}
+                />
+              </label>
+              <label className="modal-field">
+                <span>Confirm new password</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={passwordForm.confirmPassword}
+                  onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)}
+                />
+              </label>
+              {passwordError && (
+                <p className="form-error" role="alert">
+                  {passwordError}
+                </p>
+              )}
+              {passwordInfo && <p className="info-box">{passwordInfo}</p>}
+              <footer className="modal-actions">
+                <button type="button" className="link-btn" onClick={closePasswordModal} disabled={savingPassword}>
+                  Cancel
+                </button>
+                <button type="submit" className="primary" disabled={savingPassword || Boolean(passwordInfo)}>
+                  {savingPassword ? 'Saving…' : passwordInfo ? 'Done' : 'Save changes'}
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
 
       <section className="panel settings-section">
         <header className="panel-header">

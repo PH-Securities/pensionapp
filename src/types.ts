@@ -14,6 +14,8 @@ export interface PaymentDetails {
     accountName: string
     branchCode: string
   }
+  setupFeePaid?: boolean
+  setupFeeRequired?: boolean
   paystack?: {
     authorizationCode?: string
     channel?: string | null
@@ -39,6 +41,10 @@ export interface UserProfile {
   }
   accountLinks: Record<AccountLink, boolean>
   paymentDetails?: PaymentDetails | null
+  /** True once setup fee is settled (or payments are disabled). */
+  setupFeePaid?: boolean
+  /** True when Paystack is live and this member still owes the setup fee. */
+  setupFeeRequired?: boolean
   dueDay: number
   referralCode: string
   joinedOn: string

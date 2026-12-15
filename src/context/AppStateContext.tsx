@@ -32,8 +32,11 @@ interface AppActions {
     method: 'phone' | 'email'
   ) => Promise<{ success: boolean; error?: string }>
   logout: () => void
-  register: (payload: RegistrationPayload) => Promise<{ success: boolean; error?: string }>
+  register: (
+    payload: RegistrationPayload
+  ) => Promise<{ success: boolean; error?: string; setupFeeRequired?: boolean; setupFeeGhs?: number }>
   addContribution: (amount?: number, paymentReference?: string) => Promise<void>
+  refreshSession: () => Promise<void>
   toggleReminder: (id: string) => Promise<void>
   linkAccount: (channel: 'momo' | 'bank', value: boolean) => Promise<void>
   updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>
@@ -82,8 +85,17 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       if (!user) return
       try {
         await refreshAppData()
-      } catch {
-        logout()
+      } catch (error) {
+        // Only wipe the session on auth failures. Transient API errors must not
+        // clear the JWT mid-registration/setup-fee checkout.
+        const message = getErrorMessage(error).toLowerCase()
+        if (
+          message.includes('unauthorized') ||
+          message.includes('invalid token') ||
+          message.includes('jwt')
+        ) {
+          logout()
+        }
       }
     }
     bootstrap()
@@ -127,8 +139,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       const res = await api.register(payload)
       setUser(res.user)
       localStorage.setItem(STORAGE_KEY, JSON.stringify(res.user))
-      await refreshAppData()
-      return { success: true }
+      // Bootstrap is best-effort here; checkout needs the JWT from register more
+      // than a successful first bootstrap.
+      try {
+        await refreshAppData()
+      } catch {
+        // ignore — payment/init can proceed with the token already stored
+      }
+      return {
+        success: true,
+        setupFeeRequired: Boolean(res.setupFeeRequired ?? res.user.setupFeeRequired),
+        setupFeeGhs: res.setupFeeGhs,
+      }
     } catch (error) {
       return { success: false, error: getErrorMessage(error) }
     } finally {
@@ -140,6 +162,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     if (!user) return
     const value = amount ?? accountSummary?.nextDebitAmount ?? user.minimumContribution
     await api.addContribution(value, paymentReference)
+    await refreshAppData()
+  }
+
+  const refreshSession = async () => {
     await refreshAppData()
   }
 
@@ -178,6 +204,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         logout,
         register,
         addContribution,
+        refreshSession,
         toggleReminder,
         linkAccount,
         updateUserProfile,

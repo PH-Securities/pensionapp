@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../context/AppStateContext'
 import { useConfig } from '../context/ConfigContext'
-import { api } from '../services/api'
+import { api, paymentSession } from '../services/api'
 import { openPaystackCheckout } from '../services/paystackCheckout'
 import type { RegistrationPayload } from '../types'
 
@@ -34,7 +34,7 @@ const detectMomoNetwork = (value: string) => {
 }
 
 export const RegisterPage = () => {
-  const { register, isAuthenticating } = useAppState()
+  const { register, isAuthenticating, refreshSession } = useAppState()
   const { config } = useConfig()
   const [currentStep, setCurrentStep] = useState(0)
   const [error, setError] = useState('')
@@ -273,31 +273,7 @@ export const RegisterPage = () => {
     }
 
     try {
-      if (paymentReady) {
-        const init = await api.initializePayment({
-          email: payload.email,
-          purpose: 'setup_fee',
-          amountGhs: setupFeeGhs,
-          metadata: { phone: payload.phone },
-        })
-        const publicKey = init.publicKey || paystackPublicKey
-        if (!publicKey) throw new Error('Online checkout is not configured yet.')
-
-        sessionStorage.setItem('pensionapp:paymentReturnTo', '/register')
-        const checkout = await openPaystackCheckout({
-          publicKey,
-          email: payload.email,
-          amountGhs: init.amountGhs,
-          reference: init.reference,
-          currency: init.currency || config.currency,
-        })
-        await api.verifyPayment(checkout.reference, {
-          expectPurpose: 'setup_fee',
-          expectAmountGhs: setupFeeGhs,
-        })
-        payload.paymentReference = checkout.reference
-      }
-
+      // 1) Create the account first so checkout can use a JWT (no public payments).
       const result = await register(payload)
       if (!result.success) {
         const message = result.error ?? 'Registration failed. Please review your details and try again.'
@@ -307,6 +283,36 @@ export const RegisterPage = () => {
         }
         return
       }
+
+      // 2) Charge setup fee on authenticated payment routes when Paystack is live.
+      const needsSetupFee =
+        result.setupFeeRequired !== undefined ? Boolean(result.setupFeeRequired) : paymentReady
+      if (needsSetupFee) {
+        const feeAmount = result.setupFeeGhs ?? setupFeeGhs
+        const init = await api.initializePayment({
+          email: payload.email,
+          purpose: 'setup_fee',
+          amountGhs: feeAmount,
+          metadata: { phone: payload.phone },
+        })
+        const publicKey = init.publicKey || paystackPublicKey
+        if (!publicKey) throw new Error('Online checkout is not configured yet.')
+
+        paymentSession.setReturnTo('/dashboard')
+        const checkout = await openPaystackCheckout({
+          publicKey,
+          email: payload.email,
+          amountGhs: init.amountGhs,
+          reference: init.reference,
+          currency: init.currency || config.currency,
+        })
+        await api.verifyPayment(checkout.reference, {
+          expectPurpose: 'setup_fee',
+          expectAmountGhs: feeAmount,
+        })
+        await refreshSession()
+      }
+
       navigate('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed. Please try again.')

@@ -3,6 +3,7 @@ import type { AccountSummary, AppConfig, PaymentRecord, RegistrationPayload, Use
 /** Base URL without trailing slash; paths must start with `/` */
 const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL ?? 'https://api.penappgh.com').replace(/\/+$/, '')
 const TOKEN_KEY = 'pensionapp:token'
+const PAYMENT_RETURN_KEY = 'pensionapp:paymentReturnTo'
 
 const getToken = () => (typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null)
 const setToken = (token: string) => {
@@ -10,6 +11,22 @@ const setToken = (token: string) => {
 }
 const clearToken = () => {
   if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY)
+}
+
+/** Default Paystack redirect target (must match backend FRONTEND_URL callback). */
+export const getPaymentCallbackUrl = () =>
+  typeof window !== 'undefined' ? `${window.location.origin}/payments/callback` : undefined
+
+export const paymentSession = {
+  setReturnTo(path: string) {
+    if (typeof window !== 'undefined') sessionStorage.setItem(PAYMENT_RETURN_KEY, path)
+  },
+  takeReturnTo(fallback = '/dashboard') {
+    if (typeof window === 'undefined') return fallback
+    const next = sessionStorage.getItem(PAYMENT_RETURN_KEY) || fallback
+    sessionStorage.removeItem(PAYMENT_RETURN_KEY)
+    return next
+  },
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -62,7 +79,12 @@ export const api = {
     })
   },
   async register(payload: RegistrationPayload) {
-    const res = await request<{ token: string; user: UserProfile }>('/api/auth/register', {
+    const res = await request<{
+      token: string
+      user: UserProfile
+      setupFeeRequired?: boolean
+      setupFeeGhs?: number
+    }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
@@ -104,6 +126,14 @@ export const api = {
     metadata?: Record<string, unknown>
     callbackUrl?: string
   }) {
+    // All checkout (including setup fee) requires a JWT — account is created first.
+    if (!getToken()) {
+      throw new Error('Please sign in before starting a payment.')
+    }
+    const body = {
+      ...payload,
+      callbackUrl: payload.callbackUrl ?? getPaymentCallbackUrl(),
+    }
     return request<{
       reference: string
       accessCode: string
@@ -112,15 +142,19 @@ export const api = {
       currency: string
       publicKey: string
       purpose: string
-    }>('/api/payments/initialize', {
+    }>('/api/payments/initialize-authenticated', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     })
   },
   verifyPayment(reference: string, extras?: { expectPurpose?: string; expectAmountGhs?: number }) {
+    if (!getToken()) {
+      throw new Error('Please sign in to confirm this payment.')
+    }
     return request<{
       ok: boolean
       alreadyVerified: boolean
+      setupFee?: { alreadyApplied: boolean; user: UserProfile } | null
       payment: {
         reference: string
         status: string
@@ -129,10 +163,13 @@ export const api = {
         currency: string
         channel: string | null
       }
-    }>('/api/payments/verify', {
+    }>('/api/payments/verify-authenticated', {
       method: 'POST',
       body: JSON.stringify({ reference, ...extras }),
     })
+  },
+  hasToken() {
+    return Boolean(getToken())
   },
   addContribution(amount: number, paymentReference?: string) {
     return request<{ contribution: any }>('/api/contributions', {
@@ -153,6 +190,48 @@ export const api = {
     return request<{ user: UserProfile }>('/api/user/profile', {
       method: 'PATCH',
       body: JSON.stringify(updates),
+    })
+  },
+  changePassword(payload: { currentPassword: string; newPassword: string; confirmPassword: string }) {
+    return request<{ ok: boolean; message: string }>('/api/user/password', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+  forgotPassword(identifier: string, method: 'phone' | 'email') {
+    const payload = method === 'email' ? { email: identifier } : { phone: identifier }
+    return request<{ ok: boolean; method: string; destination: string; message?: string }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+  },
+  resetPassword(payload: {
+    identifier: string
+    method: 'phone' | 'email'
+    otp: string
+    newPassword: string
+    confirmPassword: string
+  }) {
+    const body =
+      payload.method === 'email'
+        ? {
+            email: payload.identifier,
+            otp: payload.otp,
+            newPassword: payload.newPassword,
+            confirmPassword: payload.confirmPassword,
+          }
+        : {
+            phone: payload.identifier,
+            otp: payload.otp,
+            newPassword: payload.newPassword,
+            confirmPassword: payload.confirmPassword,
+          }
+    return request<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
     })
   },
 }

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useConfig } from '../../context/ConfigContext'
 import { daysUntilDebit, useAppState } from '../../context/AppStateContext'
-import { api } from '../../services/api'
+import { api, paymentSession } from '../../services/api'
 import { openPaystackCheckout } from '../../services/paystackCheckout'
 
 export const AutoDebitCard = () => {
-  const { user, addContribution, linkAccount, accountSummary } = useAppState()
+  const { user, addContribution, linkAccount, accountSummary, refreshSession } = useAppState()
   const { config } = useConfig()
   const [activeModal, setActiveModal] = useState<'momo' | 'bank' | null>(null)
   const [accountName, setAccountName] = useState('')
@@ -19,8 +19,10 @@ export const AutoDebitCard = () => {
   const dueDay = accountSummary?.dueDay ?? user.dueDay
   const days = daysUntilDebit(dueDay)
   const paymentReady = config.paymentSystemReady
+  const setupFeeRequired = Boolean(user.setupFeeRequired) || (paymentReady && user.setupFeePaid === false)
   const currency = accountSummary?.currency || config.currency
   const amountLabel = `${currency} ${Number(nextDebit).toFixed(2)}`
+  const setupFeeLabel = `${currency} ${Number(config.setupFeeGhs).toFixed(2)}`
 
   const openModal = (channel: 'momo' | 'bank') => {
     setActiveModal(channel)
@@ -38,12 +40,56 @@ export const AutoDebitCard = () => {
     closeModal()
   }
 
+  const handleSetupFee = async () => {
+    setPayError('')
+    setPayInfo('')
+
+    if (!paymentReady) {
+      setPayError('MoMo/bank checkout is not configured on the server yet.')
+      return
+    }
+
+    setPaying(true)
+    try {
+      const init = await api.initializePayment({
+        email: user.email,
+        purpose: 'setup_fee',
+        amountGhs: config.setupFeeGhs,
+      })
+      const publicKey = init.publicKey || config.paystackPublicKey
+      if (!publicKey) throw new Error('MoMo/bank checkout is not configured on the server yet.')
+
+      paymentSession.setReturnTo('/dashboard')
+      const checkout = await openPaystackCheckout({
+        publicKey,
+        email: user.email,
+        amountGhs: init.amountGhs,
+        reference: init.reference,
+        currency: init.currency || currency,
+      })
+      await api.verifyPayment(checkout.reference, {
+        expectPurpose: 'setup_fee',
+        expectAmountGhs: config.setupFeeGhs,
+      })
+      await refreshSession()
+      setPayInfo(`Setup fee of ${setupFeeLabel} confirmed.`)
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : 'Setup fee payment failed')
+    } finally {
+      setPaying(false)
+    }
+  }
+
   const handleTopUp = async () => {
     setPayError('')
     setPayInfo('')
 
     if (!paymentReady) {
       setPayError('MoMo/bank checkout is not configured on the server yet.')
+      return
+    }
+    if (setupFeeRequired) {
+      setPayError('Pay the account setup fee before making contributions.')
       return
     }
 
@@ -58,7 +104,7 @@ export const AutoDebitCard = () => {
       const publicKey = init.publicKey || config.paystackPublicKey
       if (!publicKey) throw new Error('MoMo/bank checkout is not configured on the server yet.')
 
-      sessionStorage.setItem('pensionapp:paymentReturnTo', '/dashboard')
+      paymentSession.setReturnTo('/dashboard')
       const checkout = await openPaystackCheckout({
         publicKey,
         email: user.email,
@@ -112,12 +158,22 @@ export const AutoDebitCard = () => {
       </div>
 
       <footer className="panel-footer">
-        <p>Need to top up ahead of time? Pay {amountLabel} with mobile money or bank.</p>
+        {setupFeeRequired ? (
+          <p>Finish account activation by paying the {setupFeeLabel} setup fee with mobile money or bank.</p>
+        ) : (
+          <p>Need to top up ahead of time? Pay {amountLabel} with mobile money or bank.</p>
+        )}
         {payError && <p className="form-error">{payError}</p>}
         {payInfo && <p className="info-box">{payInfo}</p>}
-        <button className="primary" onClick={handleTopUp} disabled={paying || !paymentReady}>
-          {paying ? 'Opening checkout…' : `Top up ${amountLabel}`}
-        </button>
+        {setupFeeRequired ? (
+          <button className="primary" onClick={handleSetupFee} disabled={paying || !paymentReady}>
+            {paying ? 'Opening checkout…' : `Pay setup fee ${setupFeeLabel}`}
+          </button>
+        ) : (
+          <button className="primary" onClick={handleTopUp} disabled={paying || !paymentReady}>
+            {paying ? 'Opening checkout…' : `Top up ${amountLabel}`}
+          </button>
+        )}
         {!paymentReady && (
           <p className="info-box">
             Checkout is unavailable until MoMo/bank payments are configured on the server.
